@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --color-deep-midnight: #0b0212;
+  /* Darker tinted purple/black */
+  --color-electric-blue: #007AFF;
+  /* logo blue */
+  --color-neon-pink: #FF3131;
+  /* logo red */
+  --color-slate-silver: #E2E8F0;
+  --color-neon-purple: #8A2BE2;
+  /* logo purple */
+
+  --animate-pulse-slow: pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  --animate-dash: dash 20s linear infinite;
+
+  @keyframes dash {
+    to {
+      stroke-dashoffset: -1000;
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-deep-midnight text-slate-silver;
+    margin: 0;
+    min-height: 100vh;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-white/5 border border-white/10 backdrop-blur-[16px] rounded-2xl;
+  }
+
+  .glass-pill {
+    @apply bg-white/5 border border-neon-pink backdrop-blur-[16px] rounded-full px-4 py-2 text-neon-pink transition-colors;
+  }
+
+  .glass-card {
+    @apply bg-white/5 border border-white/10 backdrop-blur-[16px] rounded-2xl p-6 shadow-xl transition-all duration-300 hover:shadow-[0_0_30px_#ff084433] hover:border-neon-pink/30;
+  }
+
+  .active-glow {
+    box-shadow: 0 0 30px -5px rgba(255, 49, 49, 0.4), 0 0 30px -5px rgba(0, 122, 255, 0.4);
+  }
+
+  /* Custom Animations */
+  @keyframes system-shutdown {
+    0% {
+      opacity: 0;
+      background-color: transparent;
+    }
+
+    10% {
+      opacity: 1;
+      background-color: rgba(0, 0, 0, 0.8);
+    }
+
+    50% {
+      background-color: #000;
+      backdrop-filter: blur(10px);
+    }
+
+    100% {
+      opacity: 1;
+      background-color: #050505;
+      backdrop-filter: blur(20px);
+    }
+  }
+
+  .animate-system-shutdown {
+    animation: system-shutdown 1s ease-out forwards;
+  }
+
+  .logo-pulse {
+    animation: logo-breathing 4s ease-in-out infinite;
+  }
+
+  @keyframes logo-breathing {
+
+    0%,
+    100% {
+      transform: scale(1);
+      filter: drop-shadow(0 0 10px rgba(138, 43, 226, 0.3));
+    }
+
+    50% {
+      transform: scale(1.05);
+      filter: drop-shadow(0 0 25px rgba(138, 43, 226, 0.6));
+    }
+  }
+}
