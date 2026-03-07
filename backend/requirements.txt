@@ -1,5 +1,7 @@
 fastapi
-uvicorn
-supabase
+uvicorn[standard]
+supabase==2.3.4
+gotrue==2.4.2
 python-dotenv
 pydantic
+python-multipart

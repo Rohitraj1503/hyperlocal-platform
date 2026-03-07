@@ -1,8 +1,7 @@
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from typing import List, Annotated
-import pandas as pd
+import csv
 import io
-import math
 from models import InventoryModel
 from database import supabase
 
@@ -33,28 +32,29 @@ async def upload_inventory_csv(file: Annotated[UploadFile, File(...)]):
 
     try:
         contents = await file.read()
-        df = pd.read_csv(io.BytesIO(contents))
-        
-        # Clean DataFrame (drop completely empty rows, replace NaN with None for JSON compat)
-        df.dropna(how='all', inplace=True)
-        df = df.replace({float('nan'): None})
+        decoded = contents.decode("utf-8")
+        reader = csv.DictReader(io.StringIO(decoded))
+        rows = list(reader)
 
         # Required columns validation
         required_cols = {"merchant_id", "name", "category", "price", "quantity"}
-        if not required_cols.issubset(set(df.columns)):
-            missing = required_cols - set(df.columns)
+        if rows and not required_cols.issubset(set(rows[0].keys())):
+            missing = required_cols - set(rows[0].keys())
             raise HTTPException(status_code=400, detail=f"CSV missing required columns: {missing}")
-        
+
         # Build records mapping to Supabase Table structure
         records = []
-        for _, row in df.iterrows():
+        for row in rows:
+            # Skip completely empty rows
+            if not any(row.values()):
+                continue
             record = {
-                "merchant_id": str(row["merchant_id"]),
+                "merchant_id": str(row.get("merchant_id", "")).strip(),
                 "name": str(row.get("name", "")).strip(),
                 "category": str(row.get("category", "")).strip(),
-                "type": str(row.get("type", "")) if row.get("type") else None,
-                "quantity": int(row.get("quantity", 0)),
-                "price": float(row.get("price", 0.0))
+                "type": str(row.get("type", "")).strip() or None,
+                "quantity": int(row.get("quantity", 0) or 0),
+                "price": float(row.get("price", 0.0) or 0.0)
             }
             records.append(record)
 
@@ -66,6 +66,7 @@ async def upload_inventory_csv(file: Annotated[UploadFile, File(...)]):
             return {"message": "No valid records found in CSV"}
 
     except ValueError as ve:
-         raise HTTPException(status_code=400, detail=f"Data validation error (check numeric fields): {str(ve)}")
+        raise HTTPException(status_code=400, detail=f"Data validation error (check numeric fields): {str(ve)}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error processing CSV: {str(e)}")
+

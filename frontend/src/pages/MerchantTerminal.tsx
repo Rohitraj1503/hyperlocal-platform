@@ -62,6 +62,15 @@ const SALES_HISTORY = [
     { id: 'S-1005', product: 'Basmati Rice - 5kg', unitPrice: 450, qty: 1, date: '2026-03-07 04:10 PM', customer: 'J. Kaur', address: 'Sector 34, Chandigarh' },
 ];
 
+const CATEGORY_MAP: Record<string, string[]> = {
+    'Fresh Produce': ['Vegetable', 'Fruit', 'Herbs'],
+    'Daily Dairy': ['Milk/Curd', 'Cheese/Butter', 'Eggs'],
+    'Snack & Sips': ['Chips/Crisps', 'Biscuits', 'Namkeen'],
+    'Beverages': ['Cold Drinks', 'Juices', 'Tea/Coffee'],
+    'Meat & Seafood': ['Chicken', 'Mutton', 'Fish/Seafood'],
+    'Bakery': ['Breads', 'Cakes/Muffins', 'Buns/Pav']
+};
+
 export default function MerchantTerminal() {
     const { tab } = useParams();
     const navigate = useNavigate();
@@ -222,17 +231,7 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                             </div>
                         </div>
 
-                        <div 
-                            onClick={() => onNavigate('/merchant/inventory')}
-                            className="bg-white/[0.03] p-5 rounded-3xl border border-white/10 hover:border-[#4facfe] transition-colors hover:shadow-[0_0_15px_rgba(79,172,254,0.1)] relative overflow-hidden cursor-pointer"
-                        >
-                            <div className="absolute inset-0 border-[2px] border-b-[#4facfe] rounded-3xl pointer-events-none opacity-50"></div>
-                            <h3 className="text-sm font-semibold mb-2">Top Selling Products</h3>
-                            <div className="flex justify-around items-center py-4">
-                                <div className="text-center"><span className="text-4xl">🥑</span><p className="text-[10px] mt-2">Organic<br />Avocados</p></div>
-                                <div className="text-center"><span className="text-4xl">🥛</span><p className="text-[10px] mt-2">Daily<br />Milk</p></div>
-                            </div>
-                        </div>
+
                     </div>
                 </div>
 
@@ -526,12 +525,16 @@ function InventoryView({ focusState }: { focusState?: string }) {
     // Manual Add State
     const [manualItem, setManualItem] = useState({
         category: '',
+        customCategory: '',
         type: '',
+        customType: '',
         name: '',
         quantity: 1,
         price: 0
     });
     const [manualStatus, setManualStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
+    const [errorDetail, setErrorDetail] = useState('');
+    const [refreshKey, setRefreshKey] = useState(0);
 
     useEffect(() => {
         if (focusState === 'add' && addFormRef.current) {
@@ -549,26 +552,32 @@ function InventoryView({ focusState }: { focusState?: string }) {
         const demoMerchantId = 'd3b07384-ad4b-47e3-bf77-0a371c6d37dc';
 
         try {
-            const response = await fetch('http://localhost:8000/inventory/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    merchant_id: demoMerchantId,
-                    ...manualItem,
-                    quantity: parseInt(manualItem.quantity.toString()),
-                    price: parseFloat(manualItem.price.toString())
-                }),
-            });
+            const finalCategory = manualItem.category === 'Other' ? manualItem.customCategory : manualItem.category;
+            const finalType = manualItem.type === 'Other' ? manualItem.customType : manualItem.type;
 
-            if (response.ok) {
+            const { error } = await supabase.from('inventory').insert([{
+                merchant_id: demoMerchantId,
+                category: finalCategory,
+                type: finalType,
+                name: manualItem.name,
+                quantity: parseInt(manualItem.quantity.toString()),
+                price: parseFloat(manualItem.price.toString())
+            }]);
+
+            if (!error) {
                 setManualStatus('success');
-                setManualItem({ category: '', type: '', name: '', quantity: 1, price: 0 });
+                setErrorDetail('');
+                setRefreshKey(k => k + 1); // trigger table refresh
+                setManualItem({ category: '', customCategory: '', type: '', customType: '', name: '', quantity: 1, price: 0 });
                 setTimeout(() => setManualStatus('idle'), 3000);
             } else {
+                console.error('Supabase error:', error);
+                setErrorDetail(error.message || JSON.stringify(error));
                 setManualStatus('error');
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error adding inventory:', error);
+            setErrorDetail(error?.message || 'Unknown error');
             setManualStatus('error');
         }
     };
@@ -578,26 +587,74 @@ function InventoryView({ focusState }: { focusState?: string }) {
         if (!file) return;
 
         setUploadStatus('uploading');
-        setStatusMessage('Uploading and parsing CSV...');
+        setStatusMessage('Parsing CSV file...');
         setUploadProgress(20);
 
-        const formData = new FormData();
-        formData.append('file', file);
-
         try {
-            setUploadProgress(50);
-            const response = await fetch('http://localhost:8000/inventory/upload-csv', {
-                method: 'POST',
-                body: formData,
+            // Parse CSV in the browser using FileReader
+            const text = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target?.result as string);
+                reader.onerror = () => reject(new Error('Failed to read file'));
+                reader.readAsText(file);
             });
 
-            setUploadProgress(80);
-            const data = await response.json();
+            setUploadProgress(40);
+            setStatusMessage('Validating and mapping rows...');
 
-            if (response.ok) {
-                setUploadProgress(100);
+            const lines = text.trim().split('\n');
+            if (lines.length < 2) {
+                setUploadStatus('error');
+                setStatusMessage('CSV file is empty or has no data rows.');
+                return;
+            }
+
+            // Parse headers (handle BOM and whitespace)
+            const headers = lines[0].replace(/^\uFEFF/, '').split(',').map(h => h.trim().toLowerCase());
+            const required = ['merchant_id', 'name', 'category', 'price', 'quantity'];
+            const missing = required.filter(r => !headers.includes(r));
+            if (missing.length > 0) {
+                setUploadStatus('error');
+                setStatusMessage(`CSV missing required columns: ${missing.join(', ')}`);
+                return;
+            }
+
+            setUploadProgress(60);
+
+            // Build records from CSV rows
+            const records = lines.slice(1).map(line => {
+                const values = line.split(',').map(v => v.trim());
+                const row: Record<string, string> = {};
+                headers.forEach((h, i) => row[h] = values[i] || '');
+
+                return {
+                    merchant_id: row['merchant_id'],
+                    name: row['name'],
+                    category: row['category'],
+                    type: row['type'] || null,
+                    quantity: parseInt(row['quantity']) || 0,
+                    price: parseFloat(row['price']) || 0.0,
+                };
+            }).filter(r => r.name && r.category && r.merchant_id); // skip blank rows
+
+            if (records.length === 0) {
+                setUploadStatus('error');
+                setStatusMessage('No valid rows found in CSV. Check the file format.');
+                return;
+            }
+
+            setUploadProgress(80);
+            setStatusMessage(`Uploading ${records.length} items to Supabase...`);
+
+            // Upsert directly into Supabase
+            const { error } = await supabase.from('inventory').upsert(records);
+
+            setUploadProgress(100);
+
+            if (!error) {
                 setUploadStatus('success');
-                setStatusMessage('Successfully imported inventory items!');
+                setStatusMessage(`✅ Successfully imported ${records.length} items!`);
+                setRefreshKey(k => k + 1); // Refresh Live Stock Table
                 setTimeout(() => {
                     setUploadStatus('idle');
                     setStatusMessage('');
@@ -605,13 +662,14 @@ function InventoryView({ focusState }: { focusState?: string }) {
                 }, 4000);
             } else {
                 setUploadStatus('error');
-                setStatusMessage(data.detail || 'Failed to upload CSV. Check file format.');
+                setStatusMessage(`Supabase error: ${error.message}`);
             }
-        } catch (error) {
+        } catch (error: any) {
             setUploadStatus('error');
-            setStatusMessage('Network error occurred while uploading. Backend might be down.');
+            setStatusMessage(`Error processing file: ${error?.message || 'Unknown error'}`);
         }
-    }, []);
+    }, [refreshKey]);
+
 
     const { getRootProps, getInputProps, isDragActive } = useDropzone({
         onDrop,
@@ -632,27 +690,63 @@ function InventoryView({ focusState }: { focusState?: string }) {
                     className={`space-y-6 transition-all duration-700 ${focusState === 'add' ? 'bg-[#ff0844]/5 p-6 rounded-2xl border border-[#ff0844]/50 shadow-[0_0_30px_rgba(255,8,68,0.2)]' : ''}`}
                 >
                     <div className="grid grid-cols-2 gap-6">
-                        <div>
-                            <label className="block text-sm mb-2 text-slate-silver/70">Category</label>
-                            <input
-                                ref={addFormRef}
-                                type="text"
-                                required
-                                value={manualItem.category}
-                                onChange={(e) => setManualItem({ ...manualItem, category: e.target.value })}
-                                className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#ff0844] focus:outline-none focus:ring-1 focus:ring-[#ff0844] transition-all"
-                                placeholder="e.g. Grocery"
-                            />
+                        <div className="flex flex-col gap-3">
+                            <div>
+                                <label className="block text-sm mb-2 text-slate-silver/70">Category</label>
+                                <select
+                                    required
+                                    value={manualItem.category}
+                                    onChange={(e) => setManualItem({ ...manualItem, category: e.target.value, type: '' })}
+                                    className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#ff0844] focus:outline-none focus:ring-1 focus:ring-[#ff0844] transition-all appearance-none cursor-pointer"
+                                >
+                                    <option value="" disabled>Select Category</option>
+                                    {Object.keys(CATEGORY_MAP).map(cat => (
+                                        <option key={cat} value={cat}>{cat}</option>
+                                    ))}
+                                    <option value="Other">Other (Specify)</option>
+                                </select>
+                            </div>
+                            
+                            {manualItem.category === 'Other' && (
+                                <input
+                                    type="text"
+                                    required
+                                    value={manualItem.customCategory}
+                                    onChange={(e) => setManualItem({ ...manualItem, customCategory: e.target.value })}
+                                    className="w-full bg-[#161616] border border-[#ff0844]/50 rounded-xl p-3 focus:border-[#ff0844] focus:outline-none focus:ring-1 focus:ring-[#ff0844] transition-all"
+                                    placeholder="Type Custom Category"
+                                />
+                            )}
                         </div>
-                        <div>
-                            <label className="block text-sm mb-2 text-slate-silver/70">Type</label>
-                            <input
-                                type="text"
-                                value={manualItem.type}
-                                onChange={(e) => setManualItem({ ...manualItem, type: e.target.value })}
-                                className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#4facfe] focus:outline-none focus:ring-1 focus:ring-[#4facfe] transition-all"
-                                placeholder="e.g. Vegetable"
-                            />
+
+                        <div className="flex flex-col gap-3">
+                            <div>
+                                <label className="block text-sm mb-2 text-slate-silver/70">Type</label>
+                                <select
+                                    required
+                                    disabled={!manualItem.category && manualItem.category !== 'Other'}
+                                    value={manualItem.type}
+                                    onChange={(e) => setManualItem({ ...manualItem, type: e.target.value })}
+                                    className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#4facfe] focus:outline-none focus:ring-1 focus:ring-[#4facfe] transition-all appearance-none cursor-pointer disabled:opacity-50"
+                                >
+                                    <option value="" disabled>Select Type</option>
+                                    {manualItem.category !== 'Other' && CATEGORY_MAP[manualItem.category]?.map(type => (
+                                        <option key={type} value={type}>{type}</option>
+                                    ))}
+                                    <option value="Other">Other (Specify)</option>
+                                </select>
+                            </div>
+
+                            {manualItem.type === 'Other' && (
+                                <input
+                                    type="text"
+                                    required
+                                    value={manualItem.customType}
+                                    onChange={(e) => setManualItem({ ...manualItem, customType: e.target.value })}
+                                    className="w-full bg-[#161616] border border-[#4facfe]/50 rounded-xl p-3 focus:border-[#4facfe] focus:outline-none focus:ring-1 focus:ring-[#4facfe] transition-all"
+                                    placeholder="Type Custom Type"
+                                />
+                            )}
                         </div>
                     </div>
 
@@ -707,7 +801,10 @@ function InventoryView({ focusState }: { focusState?: string }) {
                             <p className="text-center text-green-400 font-bold animate-pulse">✅ Item Added Successfully!</p>
                         )}
                         {manualStatus === 'error' && (
-                            <p className="text-center text-[#ff0844] font-bold">❌ Error adding item. Please try again.</p>
+                            <div className="text-center text-[#ff0844] font-bold">
+                                <p>❌ Error adding item.</p>
+                                {errorDetail && <p className="text-xs mt-1 font-normal opacity-80 break-words">{errorDetail}</p>}
+                            </div>
                         )}
                     </div>
                 </form>
@@ -760,13 +857,13 @@ function InventoryView({ focusState }: { focusState?: string }) {
 
             {/* Live Stock Table Wrapper */}
             <section className="pt-8 border-t border-white/10">
-                <LiveStockTable />
+                <LiveStockTable refreshKey={refreshKey} />
             </section>
         </div>
     )
 }
 
-function LiveStockTable() {
+function LiveStockTable({ refreshKey }: { refreshKey?: number }) {
     const [inventory, setInventory] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -775,11 +872,12 @@ function LiveStockTable() {
         const fetchInventory = async () => {
             setLoading(true);
             try {
-                // Fetch directly from FastAPI to get initial state
-                const res = await fetch('http://localhost:8000/inventory');
-                if (res.ok) {
-                    const data = await res.json();
+                // Fetch directly from Supabase instead of python backend
+                const { data, error } = await supabase.from('inventory').select('*');
+                if (!error && data) {
                     setInventory(data);
+                } else if (error) {
+                    console.error("Supabase fetch error:", error);
                 }
             } catch (err) {
                 console.error("Failed to fetch initial inventory", err);
@@ -812,7 +910,7 @@ function LiveStockTable() {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, []);
+    }, [refreshKey]);
 
     if (loading) {
         return <div className="p-8 text-center text-slate-silver/50 animate-pulse">Syncing stock database...</div>;
