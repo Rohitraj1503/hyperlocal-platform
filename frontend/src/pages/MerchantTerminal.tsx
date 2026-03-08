@@ -86,7 +86,7 @@ export default function MerchantTerminal() {
                     .from('orders')
                     .select('*')
                     .eq('store_name', storeName);
-                
+
                 if (error) throw error;
                 setOrders(data || []);
             } catch (e) {
@@ -94,16 +94,16 @@ export default function MerchantTerminal() {
             }
         };
         fetchOrders();
-        
+
         const sub = supabase.channel(`merchant-orders-${storeName}`)
-            .on('postgres_changes', { 
-                event: '*', 
-                schema: 'public', 
+            .on('postgres_changes', {
+                event: '*',
+                schema: 'public',
                 table: 'orders',
                 filter: `store_name=eq.${storeName}`
             }, fetchOrders)
             .subscribe();
-            
+
         return () => { supabase.removeChannel(sub); };
     }, [storeName]);
 
@@ -113,7 +113,7 @@ export default function MerchantTerminal() {
                 .from('orders')
                 .update({ status: newStatus })
                 .eq('id', orderId);
-            
+
             if (error) throw error;
 
             // Local state update for immediate feedback
@@ -239,7 +239,7 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                 <div className="lg:col-span-1 space-y-4">
                     <h2 className="text-lg font-bold mb-4">Store Analytics</h2>
                     <div className="grid grid-cols-2 lg:grid-cols-1 gap-4">
-                        <div 
+                        <div
                             onClick={() => onNavigate('/merchant/orders')}
                             className="bg-white/[0.03] p-5 rounded-3xl border border-[#4facfe]/30 hover:border-[#4facfe] transition-colors shadow-[0_0_15px_rgba(79,172,254,0.1)] relative cursor-pointer"
                         >
@@ -251,7 +251,7 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                             </div>
                         </div>
 
-                        <div 
+                        <div
                             onClick={() => onNavigate('/merchant/analytics')}
                             className="bg-white/[0.03] p-5 rounded-3xl border border-[#4facfe]/30 hover:border-[#4facfe] transition-colors relative box-border shadow-[0_0_15px_rgba(79,172,254,0.1)] cursor-pointer"
                         >
@@ -263,7 +263,7 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                             </div>
                         </div>
 
-                        <div 
+                        <div
                             onClick={() => onNavigate('/merchant/inventory')}
                             className="bg-white/[0.03] p-5 rounded-3xl border border-white/10 hover:border-[#4facfe] transition-colors hover:shadow-[0_0_15px_rgba(79,172,254,0.1)] relative cursor-pointer"
                         >
@@ -494,19 +494,19 @@ function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus:
                                     <div className="relative pl-6 space-y-6">
                                         {['pending', 'preparing', 'assigned', 'transit'].map((step, i) => {
                                             const statuses = ['pending', 'preparing', 'assigned', 'transit'];
-                                            
+
                                             // Make mapping lenient for different inputs
                                             let currentMappedStatus = 'pending';
                                             const s = selectedOrder.status.toLowerCase();
                                             if (s === 'preparing') currentMappedStatus = 'preparing';
                                             if (s === 'assigned') currentMappedStatus = 'assigned';
                                             if (s.includes('transit') || s.includes('pick') || s.includes('deliver') || s.includes('out for')) currentMappedStatus = 'transit';
-                                            
+
                                             const currentIdx = statuses.indexOf(currentMappedStatus);
                                             const stepIdx = i;
                                             const isCurrent = stepIdx === currentIdx;
                                             const isDone = stepIdx <= currentIdx;
-                                            
+
                                             const displayNames: Record<string, string> = {
                                                 pending: 'Order Placed',
                                                 preparing: 'Preparing',
@@ -586,7 +586,7 @@ function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus:
                                     </button>
                                 </div>
                             </div>
-                            
+
                             {/* Rider Info Block */}
                             {showRiderInfo && (
                                 <div className="mt-2 p-4 bg-white/[0.02] border border-white/10 rounded-2xl flex items-center justify-between animate-in fade-in duration-300">
@@ -667,7 +667,7 @@ function InventoryView({ focusState }: { focusState?: string }) {
                 const { error } = await supabase
                     .from('inventory')
                     .insert([payload]);
-                
+
                 if (error) throw error;
 
                 setManualStatus('success');
@@ -816,7 +816,7 @@ function InventoryView({ focusState }: { focusState?: string }) {
                                     <option value="Other">Other (Specify)</option>
                                 </select>
                             </div>
-                            
+
                             {manualItem.category === 'Other' && (
                                 <input
                                     type="text"
@@ -1184,14 +1184,14 @@ function AnalyticsView() {
 
             document.body.appendChild(clone);
 
-            const canvas = await html2canvas(clone, { 
-                scale: 2, 
+            const canvas = await html2canvas(clone, {
+                scale: 2,
                 useCORS: true,
                 logging: false, // suppresses console spam
                 windowWidth: clone.scrollWidth,
                 windowHeight: clone.scrollHeight
             });
-            
+
             document.body.removeChild(clone);
 
             const imgData = canvas.toDataURL("image/png");
