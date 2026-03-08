@@ -1,9 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import { createClient } from '@supabase/supabase-js';
 import Logo from '../components/Logo';
 import ProfileDropdown from '../components/ProfileDropdown';
+import { LineChart, Line, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, BarChart, Bar, CartesianGrid } from 'recharts';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
 
 
 // Temporary inline supabase init for realtime
@@ -1095,62 +1099,62 @@ function SalesReport() {
     const grandTotal = totalRevenue - taxAmount;
 
     return (
-        <div className="bg-white text-black p-10 font-sans min-h-screen">
+        <div style={{ backgroundColor: '#ffffff', color: '#000000', padding: '40px', fontFamily: 'sans-serif', minHeight: '100vh' }}>
             {/* Document Header */}
-            <div className="flex justify-between items-start mb-2">
-                <h1 className="text-xl font-extrabold uppercase tracking-tighter">HyperLocal Merchant Sales Report</h1>
-                <div className="text-right text-sm">
-                    <p><span className="font-bold">Date:</span> {new Date().toLocaleDateString()}</p>
-                    <p><span className="font-bold">Merchant ID:</span> MERCHANT_DEMO_001</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                <h1 style={{ fontSize: '1.25rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '-0.05em', margin: 0 }}>HyperLocal Merchant Sales Report</h1>
+                <div style={{ textAlign: 'right', fontSize: '0.875rem' }}>
+                    <p style={{ margin: 0 }}><span style={{ fontWeight: 'bold' }}>Date:</span> {new Date().toLocaleDateString()}</p>
+                    <p style={{ margin: 0 }}><span style={{ fontWeight: 'bold' }}>Merchant ID:</span> MERCHANT_DEMO_001</p>
                 </div>
             </div>
-            <div className="h-[2px] bg-black w-full mb-8"></div>
+            <div style={{ height: '2px', backgroundColor: '#000000', width: '100%', marginBottom: '32px' }}></div>
 
             {/* Sales Data Table */}
-            <table className="w-full border-collapse border border-black mb-10">
+            <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #000000', marginBottom: '40px' }}>
                 <thead>
-                    <tr className="bg-black text-white">
-                        <th className="border border-black px-4 py-2 text-left">Date</th>
-                        <th className="border border-black px-4 py-2 text-left">Product Name</th>
-                        <th className="border border-black px-4 py-2 text-right">Qty</th>
-                        <th className="border border-black px-4 py-2 text-right">Unit Price</th>
-                        <th className="border border-black px-4 py-2 text-right">Total</th>
-                        <th className="border border-black px-4 py-2 text-left">Customer Address</th>
+                    <tr style={{ backgroundColor: '#000000', color: '#ffffff' }}>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'left' }}>Date</th>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'left' }}>Product Name</th>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right' }}>Qty</th>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right' }}>Unit Price</th>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right' }}>Total</th>
+                        <th style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'left' }}>Customer Address</th>
                     </tr>
                 </thead>
                 <tbody>
                     {SALES_HISTORY.map((item, index) => (
-                        <tr key={item.id} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-100'}>
-                            <td className="border border-black px-4 py-2 text-xs">{item.date.split(' ')[0]}</td>
-                            <td className="border border-black px-4 py-2 font-bold">{item.product}</td>
-                            <td className="border border-black px-4 py-2 text-right font-mono">{item.qty}</td>
-                            <td className="border border-black px-4 py-2 text-right font-mono">₹{item.unitPrice.toFixed(2)}</td>
-                            <td className="border border-black px-4 py-2 text-right font-mono font-bold">₹{(item.unitPrice * item.qty).toFixed(2)}</td>
-                            <td className="border border-black px-4 py-2 text-xs">{item.address}</td>
+                        <tr key={item.id} style={{ backgroundColor: index % 2 === 0 ? '#ffffff' : '#f3f4f6' }}>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', fontSize: '0.75rem' }}>{item.date.split(' ')[0]}</td>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', fontWeight: 'bold' }}>{item.product}</td>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right', fontFamily: 'monospace' }}>{item.qty}</td>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right', fontFamily: 'monospace' }}>₹{item.unitPrice.toFixed(2)}</td>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 'bold' }}>₹{(item.unitPrice * item.qty).toFixed(2)}</td>
+                            <td style={{ border: '1px solid #000000', padding: '8px 16px', fontSize: '0.75rem' }}>{item.address}</td>
                         </tr>
                     ))}
                 </tbody>
             </table>
 
             {/* Revenue Summary Footer */}
-            <div className="flex flex-col items-end gap-2 w-full">
-                <div className="w-1/3 border-t border-black pt-4 space-y-2">
-                    <div className="flex justify-between text-sm">
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', width: '100%' }}>
+                <div style={{ width: '33.333333%', borderTop: '1px solid #000000', paddingTop: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', marginBottom: '8px' }}>
                         <span>Subtotal:</span>
-                        <span className="font-mono">₹{totalRevenue.toLocaleString()}</span>
+                        <span style={{ fontFamily: 'monospace' }}>₹{totalRevenue.toLocaleString()}</span>
                     </div>
-                    <div className="flex justify-between text-sm italic text-gray-600">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', fontStyle: 'italic', color: '#4b5563', marginBottom: '16px' }}>
                         <span>Tax / Platform Fee (5%):</span>
-                        <span className="font-mono">₹{taxAmount.toLocaleString()}</span>
+                        <span style={{ fontFamily: 'monospace' }}>₹{taxAmount.toLocaleString()}</span>
                     </div>
-                    <div className="flex justify-between text-xl font-extrabold border-b-[3px] border-double border-black pb-1 mt-4">
-                        <span className="uppercase">Total Revenue</span>
-                        <span className="font-mono">₹{grandTotal.toLocaleString()}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.25rem', fontWeight: 800, borderBottom: '3px double #000000', paddingBottom: '4px', marginTop: '16px' }}>
+                        <span style={{ textTransform: 'uppercase' }}>Total Revenue</span>
+                        <span style={{ fontFamily: 'monospace' }}>₹{grandTotal.toLocaleString()}</span>
                     </div>
                 </div>
             </div>
 
-            <div className="mt-20 text-[10px] text-gray-500 uppercase tracking-widest text-center border-t border-gray-100 pt-4">
+            <div style={{ marginTop: '80px', fontSize: '0.625rem', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.1em', textAlign: 'center', borderTop: '1px solid #f3f4f6', paddingTop: '16px' }}>
                 This is an electronically generated official document of HyperLocal Platforms.
             </div>
         </div>
@@ -1159,8 +1163,51 @@ function SalesReport() {
 
 function AnalyticsView() {
     const [showPrintPreview, setShowPrintPreview] = useState(false);
+    const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
+    const handlePrintPdf = async () => {
+        const reportElement = document.getElementById("report-content");
+        if (!reportElement) return;
 
+        setIsGeneratingPdf(true);
+        try {
+            // Clone the element and append to body to get the full unconstrained size
+            const clone = reportElement.cloneNode(true) as HTMLElement;
+            clone.style.position = 'absolute';
+            clone.style.top = '-9999px';
+            clone.style.left = '-9999px';
+            clone.style.width = reportElement.offsetWidth + 'px'; // maintain the exact same width
+            clone.style.height = 'auto'; // allow it to grow to its full content height
+            clone.style.maxHeight = 'none'; // remove max-height
+            clone.style.overflow = 'visible'; // remove scrollbars
+            clone.style.transform = 'none'; // remove scaling for accurate capture
+
+            document.body.appendChild(clone);
+
+            const canvas = await html2canvas(clone, { 
+                scale: 2, 
+                useCORS: true,
+                logging: false, // suppresses console spam
+                windowWidth: clone.scrollWidth,
+                windowHeight: clone.scrollHeight
+            });
+            
+            document.body.removeChild(clone);
+
+            const imgData = canvas.toDataURL("image/png");
+            // Set PDF dimensions based on the canvas aspect ratio to perfectly fit A4 width
+            const pdf = new jsPDF("p", "mm", "a4");
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+
+            pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+            pdf.save("merchant_sales_report.pdf");
+        } catch (error) {
+            console.error("Error generating PDF", error);
+        } finally {
+            setIsGeneratingPdf(false);
+        }
+    };
 
     const totalRevenue = SALES_HISTORY.reduce((acc, curr) => acc + (curr.unitPrice * curr.qty), 0);
     const totalOrders = SALES_HISTORY.length;
@@ -1170,7 +1217,7 @@ function AnalyticsView() {
             {/* Header Section */}
             <div className="w-full flex justify-between items-end">
                 <div>
-                    <h2 className="text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#ff0844] to-[#8B5CF6] drop-shadow-[0_0_15px_rgba(255,8,68,0.3)]">
+                    <h2 className="text-4xl font-extrabold text-[#ff0844] drop-shadow-[0_0_15px_rgba(255,8,68,0.3)]">
                         Sales Intelligence
                     </h2>
                     <p className="text-white/40 mt-1 font-mono uppercase tracking-[0.2em] text-[10px]">Real-time performance ledger</p>
@@ -1187,20 +1234,23 @@ function AnalyticsView() {
 
             {/* Print Preview Modal */}
             {
-                showPrintPreview && (
-                    <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-xl flex flex-col items-center justify-center p-8">
+                showPrintPreview && createPortal(
+                    <div className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-xl flex flex-col items-center justify-center p-8">
                         <div className="w-full max-w-4xl bg-white rounded-t-3xl p-4 flex justify-between items-center border-b border-gray-200">
                             <span className="text-black font-bold uppercase text-xs tracking-widest">Report Preview Mode</span>
                             <div className="flex gap-2">
-                                <button onClick={() => window.print()} className="px-4 py-2 bg-black text-white text-xs font-bold rounded-lg hover:bg-gray-800 transition-all">Print / Export</button>
+                                <button disabled={isGeneratingPdf} onClick={handlePrintPdf} className="px-4 py-2 bg-black text-white text-xs font-bold rounded-lg hover:bg-gray-800 transition-all disabled:opacity-50">
+                                    {isGeneratingPdf ? "Generating..." : "Print / PDF"}
+                                </button>
                                 <button onClick={() => setShowPrintPreview(false)} className="px-4 py-2 bg-red-50 text-red-600 text-xs font-bold rounded-lg hover:bg-red-100 transition-all">Close</button>
                             </div>
                         </div>
-                        <div className="w-full max-w-4xl h-[80vh] overflow-y-auto shadow-2xl scale-[0.95] origin-top">
+                        <div id="report-content" style={{ width: '100%', maxWidth: '56rem', backgroundColor: '#ffffff', color: '#000000' }} className="h-[80vh] overflow-y-auto shadow-none scale-[0.95] origin-top">
                             <SalesReport />
                         </div>
                         <p className="text-white/40 text-[10px] mt-4 font-mono">SCALED PREVIEW ONLY. REAL OUTPUT USES SYSTEM DIALOG.</p>
-                    </div>
+                    </div>,
+                    document.body
                 )
             }
 
