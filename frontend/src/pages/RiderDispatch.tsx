@@ -5,7 +5,7 @@ import ProfileDropdown from '../components/ProfileDropdown';
 import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import Webcam from 'react-webcam';
+
 
 const pickupIcon = new L.DivIcon({
     className: 'bg-transparent border-none',
@@ -28,12 +28,18 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 export default function RiderDispatch() {
     const [isActive, setIsActive] = useState<boolean>(false);
-    // Order State Machine: idle -> assigned -> verifying_pickup -> picked_up -> verifying_dropoff -> delivered
     const [orderState, setOrderState] = useState<'idle' | 'new_task' | 'assigned' | 'verifying_pickup' | 'picked_up' | 'verifying_dropoff' | 'delivered'>('idle');
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
-    const webcamRef = useRef<Webcam>(null);
+    const [cameraError, setCameraError] = useState<string | null>(null);
+
+    // Native camera refs
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const streamRef = useRef<MediaStream | null>(null);
+
     const [isUploading, setIsUploading] = useState(false);
     const [incomingOrder, setIncomingOrder] = useState<any>(null);
+    const [currentOrderId, setCurrentOrderId] = useState<string | null>(null);
     const [isAlerting, setIsAlerting] = useState(false);
 
     // Real-time Supabase Listener
@@ -44,7 +50,7 @@ export default function RiderDispatch() {
             .channel('orders-realtime')
             .on(
                 'postgres_changes',
-                { event: 'INSERT', schema: 'public', table: 'orders', filter: 'status=eq.PENDING' },
+                { event: 'INSERT', schema: 'public', table: 'orders', filter: 'status=eq.pending' },
                 (payload) => {
                     console.log('Dispatch Received:', payload.new);
                     setIncomingOrder(payload.new);
@@ -62,28 +68,122 @@ export default function RiderDispatch() {
         };
     }, [isActive, orderState]);
 
-    // Handle Image Capture & Submit
-    const capture = useCallback(() => {
-        const imageSrc = webcamRef.current?.getScreenshot();
-        if (imageSrc) {
-            setCapturedImage(imageSrc);
+    // Auto-start camera when verification modal opens
+    useEffect(() => {
+        const isVerifying = orderState === 'verifying_pickup' || orderState === 'verifying_dropoff';
+        if (isVerifying && !capturedImage) {
+            startCamera();
+        } else if (!isVerifying) {
+            stopCamera();
         }
-    }, [webcamRef]);
-    
-    const handleVerifySubmit = () => {
+        return () => { stopCamera(); };
+    }, [orderState]);
+
+    const startCamera = async () => {
+        setCameraError(null);
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+                audio: false
+            });
+            streamRef.current = stream;
+            if (videoRef.current) {
+                videoRef.current.srcObject = stream;
+                videoRef.current.play();
+            }
+        } catch (err: any) {
+            setCameraError(err?.message || 'Camera access denied');
+        }
+    };
+
+    const stopCamera = () => {
+        streamRef.current?.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+    };
+
+    const capture = useCallback(() => {
+        if (!videoRef.current || !canvasRef.current) return;
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        canvas.getContext('2d')?.drawImage(video, 0, 0);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        setCapturedImage(dataUrl);
+        stopCamera();
+    }, []);
+
+    const handleVerifySubmit = async () => {
         if (!capturedImage) return;
         setIsUploading(true);
-        // Simulate upload delay
-        setTimeout(() => {
-            setIsUploading(false);
-            setCapturedImage(null);
-            if (orderState === 'verifying_pickup') setOrderState('picked_up');
-            if (orderState === 'verifying_dropoff') {
-                setOrderState('delivered');
-                setTimeout(() => setOrderState('idle'), 3000);
+
+        const riderName = localStorage.getItem('hl_display_name') || 'rider';
+        const phase = orderState === 'verifying_pickup' ? 'pickup' : 'dropoff';
+        const newStatus = phase === 'pickup' ? 'picked_up' : 'delivered';
+        const fileName = `${phase}_${riderName.replace(/\s+/g, '_')}_${Date.now()}.jpg`;
+
+        try {
+            // ── Step 1: Convert data URL to Blob (highly compatible) ──
+            const base64 = capturedImage.split(',')[1];
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            const blob = new Blob([bytes], { type: 'image/jpeg' });
+
+            // ── Step 2: Upload to Supabase Storage ──
+            const { error: storageErr } = await supabase.storage
+                .from('verifications')
+                .upload(fileName, blob, { contentType: 'image/jpeg', upsert: true });
+
+            if (storageErr) {
+                console.error('Storage upload failed:', storageErr.message);
+                alert(`Upload Failed: ${storageErr.message}. Make sure the "verifications" bucket is public and exists.`);
+                // We continue so the order status still updates
             }
-        }, 1500);
+
+            // ── Step 3: Save record to DB (Best effort) ──
+            try {
+                await supabase.from('verifications').insert([{
+                    rider_name: riderName,
+                    order_id: currentOrderId,
+                    phase,
+                    file_name: fileName,
+                    created_at: new Date().toISOString(),
+                }]);
+            } catch (e) {
+                console.warn('DB record failed (ignoring):', e);
+            }
+
+            // ── Step 4: Update Order Status ──
+            if (currentOrderId) {
+                const { error: orderErr } = await supabase
+                    .from('orders')
+                    .update({ status: newStatus, rider_name: riderName })
+                    .eq('id', currentOrderId);
+                
+                if (orderErr) {
+                    console.error('Status update failed:', orderErr.message);
+                    alert(`Status Update Failed: ${orderErr.message}`);
+                    setIsUploading(false);
+                    return;
+                }
+            }
+        } catch (err: any) {
+            console.error('Verification error:', err);
+            alert(`Process Error: ${err.message || 'Unknown error'}`);
+        } finally {
+            // Always advance the UI state regardless of Supabase result
+            setCapturedImage(null);
+            setIsUploading(false);
+            if (orderState === 'verifying_pickup') {
+                setOrderState('picked_up');
+            } else if (orderState === 'verifying_dropoff') {
+                setOrderState('delivered');
+                setTimeout(() => { setOrderState('idle'); setCurrentOrderId(null); }, 3000);
+            }
+        }
     };
+
 
     return (
         <div className="min-h-screen bg-[#050505] text-white font-sans overflow-y-auto relative flex flex-col">
@@ -358,7 +458,11 @@ export default function RiderDispatch() {
                                         </div>
 
                                         <button 
-                                            onClick={() => setOrderState('assigned')}
+                                            onClick={() => {
+                                                const newState = 'assigned' as const;
+                                                if (incomingOrder?.id) setCurrentOrderId(incomingOrder.id);
+                                                setOrderState(newState);
+                                            }}
                                             disabled={orderState !== 'idle' && orderState !== 'new_task'}
                                             className="w-full py-3 rounded-xl font-black text-[10px] tracking-[0.2em] uppercase text-white bg-gradient-to-r from-[#4F46E5] via-[#a855f7] to-[#FF007A] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
@@ -496,58 +600,52 @@ export default function RiderDispatch() {
                             </h3>
 
                             {/* Camera Box / Preview */}
-                            <div className="w-full aspect-square bg-[#0a0a0a] rounded-2xl relative overflow-hidden flex items-center justify-center mb-6 border-2 border-[#FF007A] shadow-[0_0_30px_rgba(255,0,122,0.15)] group transition-all">
+                            <div className="w-full aspect-square bg-[#0a0a0a] rounded-2xl relative overflow-hidden flex items-center justify-center mb-6 border-2 border-[#FF007A] shadow-[0_0_30px_rgba(255,0,122,0.15)]">
                                 {capturedImage ? (
-                                    <img src={capturedImage} alt="Captured preview" className="w-full h-full object-cover" />
+                                    <img src={capturedImage} alt="Captured" className="w-full h-full object-cover" />
                                 ) : (
                                     <>
-                                        {/* Corner markers */}
-                                        <div className="absolute top-4 left-4 w-6 h-6 border-t-4 border-l-4 border-white opacity-50"></div>
-                                        <div className="absolute top-4 right-4 w-6 h-6 border-t-4 border-r-4 border-white opacity-50"></div>
-                                        <div className="absolute bottom-4 left-4 w-6 h-6 border-b-4 border-l-4 border-white opacity-50"></div>
-                                        <div className="absolute bottom-4 right-4 w-6 h-6 border-b-4 border-r-4 border-white opacity-50"></div>
+                                        {/* Live video feed */}
+                                        <video
+                                            ref={videoRef}
+                                            autoPlay
+                                            playsInline
+                                            muted
+                                            className="absolute inset-0 w-full h-full object-cover"
+                                        />
+                                        {/* Hidden canvas used for screenshot */}
+                                        <canvas ref={canvasRef} className="hidden" />
 
-                                        <div className="flex flex-col items-center gap-3 text-[#94A3B8] group-hover:text-white transition-colors">
-                                            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>
-                                            <span className="text-xs font-bold tracking-widest uppercase">Tap to Capture</span>
-                                        </div>
+                                        {/* Camera error */}
+                                        {cameraError && (
+                                            <div className="absolute inset-0 flex flex-col items-center justify-center text-red-400 z-20 px-4 text-center bg-black/80">
+                                                <span className="text-3xl mb-2">📵</span>
+                                                <p className="text-xs font-bold">{cameraError}</p>
+                                                <button onClick={startCamera} className="mt-3 text-xs underline text-white">Retry</button>
+                                            </div>
+                                        )}
+
+                                        {/* Corner markers */}
+                                        <div className="absolute top-4 left-4 w-6 h-6 border-t-4 border-l-4 border-white opacity-80 z-20 pointer-events-none" />
+                                        <div className="absolute top-4 right-4 w-6 h-6 border-t-4 border-r-4 border-white opacity-80 z-20 pointer-events-none" />
+                                        <div className="absolute bottom-4 left-4 w-6 h-6 border-b-4 border-l-4 border-white opacity-80 z-20 pointer-events-none" />
+                                        <div className="absolute bottom-4 right-4 w-6 h-6 border-b-4 border-r-4 border-white opacity-80 z-20 pointer-events-none" />
+
+                                        {/* Shutter button */}
+                                        <button
+                                            onClick={capture}
+                                            className="absolute bottom-6 w-14 h-14 bg-white/20 backdrop-blur-md border-2 border-white rounded-full flex items-center justify-center cursor-pointer hover:bg-white/40 transition-colors z-30 shadow-[0_0_20px_rgba(255,0,122,0.5)] active:scale-95"
+                                        >
+                                            <div className="w-10 h-10 bg-white rounded-full" />
+                                        </button>
+                                        <span className="absolute bottom-2 text-[10px] font-bold tracking-widest text-white uppercase drop-shadow-md z-20 pointer-events-none">Tap to Capture</span>
                                     </>
                                 )}
 
-                                {/* Camera Feed Overlay */}
-                                {!isUploading && !capturedImage && (
-                                    <div className="absolute inset-0 z-10 w-full h-full flex flex-col items-center justify-between">
-                                        <Webcam
-                                            audio={false}
-                                            ref={webcamRef}
-                                            screenshotFormat="image/jpeg"
-                                            videoConstraints={{ facingMode: "environment" }}
-                                            className="absolute inset-0 w-full h-full object-cover scale-[1.05] pointer-events-none"
-                                        />
-                                        
-                                        {/* Overlay markers */}
-                                        <div className="absolute top-4 left-4 w-6 h-6 border-t-4 border-l-4 border-white opacity-80 z-20 pointer-events-none"></div>
-                                        <div className="absolute top-4 right-4 w-6 h-6 border-t-4 border-r-4 border-white opacity-80 z-20 pointer-events-none"></div>
-                                        <div className="absolute bottom-4 left-4 w-6 h-6 border-b-4 border-l-4 border-white opacity-80 z-20 pointer-events-none"></div>
-                                        <div className="absolute bottom-4 right-4 w-6 h-6 border-b-4 border-r-4 border-white opacity-80 z-20 pointer-events-none"></div>
-
-                                        <button 
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                capture();
-                                            }}
-                                            className="absolute bottom-6 w-14 h-14 bg-white/20 backdrop-blur-md border-2 border-white rounded-full flex items-center justify-center cursor-pointer hover:bg-white/40 transition-colors z-30 shadow-[0_0_20px_rgba(255,0,122,0.5)] active:scale-95"
-                                        >
-                                            <div className="w-10 h-10 bg-white rounded-full pointer-events-none"></div>
-                                        </button>
-                                        <span className="absolute bottom-2 text-[10px] font-bold tracking-widest text-white uppercase drop-shadow-md z-20 pointer-events-none">Tap to Capture</span>
-                                    </div>
-                                )}
-
-                                {/* Upload Overlay */}
+                                {/* Upload overlay */}
                                 {isUploading && (
                                     <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center z-20">
-                                        <div className="w-8 h-8 rounded-full border-2 border-t-[#00D2FF] border-r-[#00D2FF] border-b-transparent border-l-transparent animate-spin mb-3"></div>
+                                        <div className="w-8 h-8 rounded-full border-2 border-t-[#00D2FF] border-r-[#00D2FF] border-b-transparent border-l-transparent animate-spin mb-3" />
                                         <span className="text-xs font-bold tracking-widest uppercase text-[#00D2FF]">Verifying...</span>
                                     </div>
                                 )}

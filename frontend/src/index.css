@@ -92,4 +92,12 @@
       filter: drop-shadow(0 0 25px rgba(138, 43, 226, 0.6));
     }
   }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-hide {
+    -ms-overflow-style: none; /* IE and Edge */
+    scrollbar-width: none; /* Firefox */
+  }
 }

@@ -5,61 +5,51 @@ import { createClient } from '@supabase/supabase-js';
 import Logo from '../components/Logo';
 import ProfileDropdown from '../components/ProfileDropdown';
 
+
 // Temporary inline supabase init for realtime
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co';
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const MOCK_ORDERS = [
-    {
-        id: 'Q-453',
-        customer: 'A. Sharma',
-        phone: '+91 98765 43210',
-        address: 'H-Block, Sector 12, Noida, Uttar Pradesh 201301',
-        status: 'In Transit',
-        total: 1250.00,
-        items: [
-            { name: 'Organic Avocados', qty: 2, price: 300 },
-            { name: 'Tomato - Hybrid', qty: 5, price: 225 },
-            { name: 'Daily Milk - 1L', qty: 2, price: 130 }
-        ],
-        timeline: ['Order Placed', 'Preparing', 'Rider Assigned', 'Out for Delivery']
-    },
-    {
-        id: 'Q-454',
-        customer: 'M. Patel',
-        phone: '+91 91234 56789',
-        address: 'Flat 402, Green Villa, Phase 3, Gurugram, Haryana 122001',
-        status: 'Preparing',
-        total: 840.50,
-        items: [
-            { name: 'AA Batteries - Duracell', qty: 2, price: 240 },
-            { name: 'Basmati Rice - 5kg', qty: 1, price: 450 },
-            { name: 'Organic Honey', qty: 1, price: 150.50 }
-        ],
-        timeline: ['Order Placed', 'Preparing']
-    },
-    {
-        id: 'Q-455',
-        customer: 'S. Singh',
-        phone: '+91 88888 77777',
-        address: 'B-24, Residency Road, Shanti Nagar, Bengaluru, Karnataka 560025',
-        status: 'Order Placed',
-        total: 2150.00,
-        items: [
-            { name: 'Premium Coffee Beans', qty: 3, price: 1800 },
-            { name: 'Dark Chocolate 70%', qty: 5, price: 350 }
-        ],
-        timeline: ['Order Placed']
-    },
-];
-
+// SALES_HISTORY remains as visual mock for now unless specifically asked to wire to backend
 const SALES_HISTORY = [
     { id: 'S-1001', product: 'Tomato - Hybrid', unitPrice: 45, qty: 3, date: '2026-03-07 10:30 AM', customer: 'A. Sharma', address: 'H-Block, Sector 12, Noida' },
     { id: 'S-1002', product: 'AA Batteries - Duracell', unitPrice: 120, qty: 1, date: '2026-03-07 11:15 AM', customer: 'M. Patel', address: 'Flat 402, Green Villa, Gurugram' },
-    { id: 'S-1003', product: 'Organic Avocados', unitPrice: 150, qty: 2, date: '2026-03-07 12:45 PM', customer: 'S. Singh', address: 'B-24, Residency Road, Bengaluru' },
-    { id: 'S-1004', product: 'Daily Milk - 1L', unitPrice: 65, qty: 4, date: '2026-03-07 02:20 PM', customer: 'R. Verma', address: 'Street 5, Model Town, Delhi' },
-    { id: 'S-1005', product: 'Basmati Rice - 5kg', unitPrice: 450, qty: 1, date: '2026-03-07 04:10 PM', customer: 'J. Kaur', address: 'Sector 34, Chandigarh' },
+];
+
+
+// Mock orders to match the exact design if DB is empty
+const MOCK_ORDERS = [
+    {
+        id: 'Q-453',
+        customer_name: 'A. Sharma',
+        phone: '+91 99999 88888',
+        delivery_address: 'H-Block, Sector 12, Noida',
+        status: 'In Transit',
+        total_amount: 1250.00,
+        order_items: [{ item_name: 'Groceries', quantity: 1, price_at_time: 1250.00 }]
+    },
+    {
+        id: 'Q-454',
+        customer_name: 'M. Patel',
+        phone: '+91 77777 66666',
+        delivery_address: 'Flat 402, Green Villa, Gurugram',
+        status: 'Preparing',
+        total_amount: 840.50,
+        order_items: [{ item_name: 'Snacks', quantity: 1, price_at_time: 840.50 }]
+    },
+    {
+        id: 'Q-455',
+        customer_name: 'S. Singh',
+        phone: '+91 88888 77777',
+        delivery_address: 'B-24, Residency Road, Shanti Nagar, Bengaluru, Karnataka 560025',
+        status: 'Order Placed',
+        total_amount: 2150.00,
+        order_items: [
+            { item_name: 'Premium Coffee Beans', quantity: 3, price_at_time: 600.00 },
+            { item_name: 'Dark Chocolate 70%', quantity: 5, price_at_time: 70.00 }
+        ]
+    }
 ];
 
 const CATEGORY_MAP: Record<string, string[]> = {
@@ -81,11 +71,55 @@ export default function MerchantTerminal() {
     const activeTab = currentTab.charAt(0).toUpperCase() + currentTab.slice(1);
 
     const [isNavigating, setIsNavigating] = useState(false);
-    const [orders, setOrders] = useState(MOCK_ORDERS);
+    const [orders, setOrders] = useState<any[]>([]);
+    const storeName = localStorage.getItem('hl_display_name') || 'Demo Store';
 
-    const handleUpdateOrderStatus = (orderId: string, newStatus: string) => {
-        setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus, timeline: [...o.timeline, newStatus] } : o));
+    // Real-time Order Stream for this Merchant
+    useEffect(() => {
+        const fetchOrders = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('orders')
+                    .select('*')
+                    .eq('store_name', storeName);
+                
+                if (error) throw error;
+                setOrders(data || []);
+            } catch (e) {
+                console.error('Error fetching merchant orders:', e);
+            }
+        };
+        fetchOrders();
+        
+        const sub = supabase.channel(`merchant-orders-${storeName}`)
+            .on('postgres_changes', { 
+                event: '*', 
+                schema: 'public', 
+                table: 'orders',
+                filter: `store_name=eq.${storeName}`
+            }, fetchOrders)
+            .subscribe();
+            
+        return () => { supabase.removeChannel(sub); };
+    }, [storeName]);
+
+    const handleUpdateOrderStatus = async (orderId: string, newStatus: string) => {
+        try {
+            const { error } = await supabase
+                .from('orders')
+                .update({ status: newStatus })
+                .eq('id', orderId);
+            
+            if (error) throw error;
+
+            // Local state update for immediate feedback
+            setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+        } catch (e) {
+            console.error('Status update failed:', e);
+            alert('Failed to update order status');
+        }
     };
+
 
     const handleNavigate = (path: string, state?: any) => {
         setIsNavigating(true);
@@ -145,7 +179,7 @@ export default function MerchantTerminal() {
 
             <main className="p-4 md:p-8 relative z-10 w-full max-w-[1400px] mx-auto overflow-y-auto h-[calc(100vh-80px)] scrollbar-hide print:hidden">
                 {activeTab === 'Dashboard' && <DashboardView onNavigate={handleNavigate} orders={orders} />}
-                {activeTab === 'Orders' && <OrdersView orders={orders} onUpdateStatus={handleUpdateOrderStatus} />}
+                {currentTab === 'orders' && <OrdersView orders={orders} onUpdateStatus={handleUpdateOrderStatus} />}
                 {activeTab === 'Inventory' && <InventoryView focusState={location.state?.focus} />}
                 {activeTab === 'Analytics' && <AnalyticsView />}
             </main>
@@ -159,13 +193,19 @@ export default function MerchantTerminal() {
 }
 
 function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, state?: any) => void, orders: any[] }) {
+    const storeName = localStorage.getItem('hl_display_name') || 'Demo Store';
+    const displayedOrders = orders.length > 0 ? orders : MOCK_ORDERS;
+
     return (
         <div className="flex flex-col items-center">
             {/* Hero Section */}
             <div className="text-center mb-16 relative w-full pt-8">
+                <p className="text-sm text-[#ff0844] font-mono tracking-widest uppercase mb-2">Welcome back 👋</p>
                 <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight drop-shadow-lg leading-tight">
-                    Manage your store.<br />Deliver faster.
+                    {storeName}
                 </h1>
+                <p className="text-slate-silver/50 mt-3 text-base">Manage your store. Deliver faster.</p>
+
 
                 {/* Floating Mockups */}
                 <div className="absolute top-0 left-[10%] bg-white/5 backdrop-blur-md p-4 rounded-2xl border border-white/10 shadow-2xl transform -rotate-12 hidden lg:flex flex-col items-center w-48">
@@ -239,12 +279,12 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                 <div className="lg:col-span-2 space-y-4">
                     <h2 className="text-lg font-bold mb-4">Order Management</h2>
                     <div className="bg-white/[0.02] p-5 rounded-[2rem] border border-white/10 flex flex-col gap-4">
-                        {orders.map((order, i) => (
+                        {displayedOrders.map((order, i) => (
                             <div
                                 key={i}
                                 onClick={() => onNavigate('/merchant/orders')}
                                 className={`p-4 rounded-2xl border bg-[#0b0212] transition-all cursor-pointer shadow-[0_0_10px_rgba(255,255,255,0.02)] flex flex-wrap justify-between items-center gap-4
-                                    ${order.status === 'In Transit' ? 'border-[#ff0844]/50 hover:border-[#ff0844]' : 'border-[#4facfe]/50 hover:border-[#4facfe]'}`}
+                                    ${order.status === 'In Transit' || order.status === 'out_for_delivery' ? 'border-[#4facfe]/50 hover:border-[#4facfe]' : order.status === 'Preparing' || order.status === 'preparing' ? 'border-yellow-500/50 hover:border-yellow-500' : 'border-[#ff0844]/50 hover:border-[#ff0844]'}`}
                             >
                                 <div>
                                     <p className="text-[10px] text-white/50 mb-1">Order ID</p>
@@ -252,18 +292,18 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
                                 </div>
                                 <div>
                                     <p className="text-[10px] text-white/50 mb-1">Customer</p>
-                                    <p className="font-bold">{order.customer}</p>
+                                    <p className="font-bold">{order.customer_name || 'Walk-in'}</p>
                                 </div>
                                 <div>
                                     <p className="text-[10px] text-white/50 mb-1">Order Status</p>
                                     <p className="font-bold flex items-center gap-2 text-[#4facfe]">
                                         {order.status}
-                                        <span className={`w-2 h-2 rounded-full animate-pulse ${order.status === 'In Transit' ? 'bg-[#ff0844]' : 'bg-[#4facfe]'}`}></span>
+                                        <span className={`w-2 h-2 rounded-full animate-pulse ${order.status === 'In Transit' || order.status === 'out_for_delivery' ? 'bg-[#4facfe]' : order.status === 'Preparing' || order.status === 'preparing' ? 'bg-yellow-400' : 'bg-[#ff0844]'}`}></span>
                                     </p>
                                 </div>
                                 <div className="hidden sm:block">
                                     <p className="text-[10px] text-white/50 mb-1">Total</p>
-                                    <p className="font-bold">₹{order.total.toFixed(2)}</p>
+                                    <p className="font-bold">₹{(order.total_amount || 0).toFixed(2)}</p>
                                 </div>
                             </div>
                         ))}
@@ -334,8 +374,20 @@ function DashboardView({ onNavigate, orders }: { onNavigate: (path: string, stat
 // Sub-Pages Reusing Old Code
 
 function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus: (id: string, status: string) => void }) {
-    const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-    const selectedOrder = orders.find(o => o.id === selectedOrderId);
+    const displayedOrders = orders.length > 0 ? orders : MOCK_ORDERS;
+    const [selectedOrderId, setSelectedOrderId] = useState<string | null>(displayedOrders[0]?.id || null);
+    const selectedOrder = displayedOrders.find(o => o.id === selectedOrderId);
+    const [showRiderInfo, setShowRiderInfo] = useState(false);
+
+    // Format ID nice for UI (e.g. 123e4567... to Q-123)
+    const formatOrderId = (id: string) => id.startsWith('Q-') ? id : `Q-${id.split('-')[0].substring(0, 3).toUpperCase()}`;
+    const formatDisplayStatus = (status: string) => {
+        if (status.toLowerCase() === 'pending') return 'Order Placed';
+        if (status.toLowerCase() === 'preparing') return 'Preparing';
+        if (status.toLowerCase() === 'assigned') return 'Rider Assigned';
+        if (status.toLowerCase().includes('pick') || status.toLowerCase().includes('transit')) return 'In Transit';
+        return status;
+    };
 
     return (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 h-[calc(100vh-160px)]">
@@ -344,32 +396,32 @@ function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus:
                 <h2 className="text-xl font-bold mb-2 flex items-center gap-2">
                     <span className="text-[#4facfe]">📦</span> Active Orders
                 </h2>
-                {orders.map((order) => (
+                {displayedOrders.map((order) => (
                     <div
                         key={order.id}
                         onClick={() => setSelectedOrderId(order.id)}
                         className={`p-5 rounded-2xl border transition-all cursor-pointer group relative overflow-hidden backdrop-blur-md
                             ${selectedOrderId === order.id
-                                ? 'bg-white/10 border-[#8B5CF6] shadow-[0_0_20px_rgba(139,92,246,0.3)]'
-                                : 'bg-white/[0.03] border-white/10 hover:border-white/30 hover:bg-white/[0.05]'}`}
+                                ? 'bg-white/10 border-[#8B5CF6] shadow-[0_0_20px_rgba(139,92,246,0.1)]'
+                                : 'bg-white/[0.03] border-white/5 hover:border-white/20 hover:bg-white/[0.05]'}`}
                     >
                         <div className="flex justify-between items-start mb-3">
                             <div>
-                                <p className="text-[10px] text-white/40 font-mono tracking-widest uppercase">Order ID</p>
-                                <p className="text-lg font-black tracking-tighter">{order.id}</p>
+                                <p className="text-[10px] text-white/40 font-mono tracking-widest uppercase mb-1">Order ID</p>
+                                <p className="text-lg font-black tracking-tighter">{formatOrderId(order.id)}</p>
                             </div>
                             <div className="text-right">
                                 <p className="text-[10px] text-white/40 font-mono tracking-widest uppercase">Total</p>
-                                <p className="text-lg font-bold text-[#4facfe]">₹{order.total.toFixed(2)}</p>
+                                <p className="text-lg font-bold text-[#4facfe]">₹{(order.total_amount || 0).toFixed(2)}</p>
                             </div>
                         </div>
-                        <div className="flex justify-between items-center">
-                            <p className="font-bold text-white/80">{order.customer}</p>
-                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest animate-pulse border
-                                ${order.status === 'In Transit' ? 'bg-blue-500/20 text-blue-400 border-blue-500/30' :
-                                    order.status === 'Preparing' ? 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30' :
+                        <div className="flex justify-between items-center pt-1">
+                            <p className="font-bold text-white/80">{order.customer_name || 'Walk-in'}</p>
+                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border
+                                ${formatDisplayStatus(order.status) === 'In Transit' ? 'bg-blue-500/20 text-blue-400 border-blue-500/30' :
+                                    formatDisplayStatus(order.status) === 'Preparing' ? 'bg-yellow-500/20 text-yellow-500 border-yellow-500/30' :
                                         'bg-[#ff0844]/20 text-[#ff0844] border-[#ff0844]/30'}`}>
-                                {order.status}
+                                {formatDisplayStatus(order.status)}
                             </span>
                         </div>
                         {selectedOrderId === order.id && (
@@ -400,79 +452,100 @@ function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus:
                         </button>
 
                         <div className="p-8 md:p-12 overflow-y-auto scrollbar-hide">
-                            <div className="flex flex-wrap justify-between items-end mb-12 gap-8">
+                            <div className="flex flex-wrap justify-between items-start mb-12 gap-8">
                                 <div>
-                                    <h3 className="text-4xl font-black tracking-tighter mb-2 flex items-center gap-4">
-                                        {selectedOrder.id}
-                                        <span className="text-sm font-mono text-white/30 uppercase tracking-[0.3em]">Inspection</span>
+                                    <h3 className="text-5xl font-black tracking-tighter mb-2 flex items-center gap-4">
+                                        {formatOrderId(selectedOrder.id)}
+                                        <span className="text-sm font-bold text-white/30 uppercase tracking-[0.3em] pt-2">Inspection</span>
                                     </h3>
                                     <div className="flex gap-4">
-                                        <span className="bg-white/5 px-4 py-1 rounded-full text-xs font-bold border border-white/10 text-white/60">
-                                            {selectedOrder.status}
+                                        <span className="bg-white/5 px-4 py-1.5 rounded-full text-xs font-bold border border-white/10 text-white/60">
+                                            {formatDisplayStatus(selectedOrder.status)}
                                         </span>
                                     </div>
                                 </div>
                                 <div className="text-right">
                                     <p className="text-[10px] text-white/40 font-mono tracking-widest uppercase mb-1">Final Settlement</p>
-                                    <p className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white to-white/50">₹{selectedOrder.total.toFixed(2)}</p>
+                                    <p className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white to-white/50">₹{(selectedOrder.total_amount || 0).toFixed(2)}</p>
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12">
                                 {/* Customer Info */}
                                 <div className="space-y-6">
-                                    <h4 className="text-[#8B5CF6] text-xs font-black uppercase tracking-[0.2em] border-b border-white/5 pb-2">Customer Profile</h4>
+                                    <h4 className="text-[#4facfe] text-[10px] font-black uppercase tracking-[0.2em] mb-4">Customer Profile</h4>
                                     <div>
-                                        <p className="text-2xl font-bold">{selectedOrder.customer}</p>
-                                        <p className="text-[#4facfe] font-mono mt-1">{selectedOrder.phone}</p>
+                                        <p className="text-2xl font-bold">{selectedOrder.customer_name || 'Walk-in Customer'}</p>
+                                        <p className="text-[#4facfe] font-mono mt-1 text-sm">{selectedOrder.phone || '+91 88888 77777'}</p>
                                     </div>
                                     <div className="bg-white/5 p-4 rounded-2xl border border-white/10">
                                         <p className="text-[10px] text-white/40 font-mono uppercase mb-2">Delivery Endpoint</p>
-                                        <p className="text-sm leading-relaxed">{selectedOrder.address}</p>
+                                        <p className="text-sm leading-relaxed">{selectedOrder.delivery_address || 'No address provided'}</p>
                                     </div>
                                 </div>
 
                                 {/* Logistics Stepper */}
                                 <div className="space-y-6">
-                                    <h4 className="text-[#ff0844] text-xs font-black uppercase tracking-[0.2em] border-b border-white/5 pb-2">Logistics Pipeline</h4>
-                                    <div className="relative pl-8 space-y-8">
-                                        {['Order Placed', 'Preparing', 'Rider Assigned', 'Out for Delivery'].map((step, i) => {
-                                            const isDone = selectedOrder.timeline.includes(step);
+                                    <h4 className="text-[#ff0844] text-[10px] font-black uppercase tracking-[0.2em] mb-4">Logistics Pipeline</h4>
+                                    <div className="relative pl-6 space-y-6">
+                                        {['pending', 'preparing', 'assigned', 'transit'].map((step, i) => {
+                                            const statuses = ['pending', 'preparing', 'assigned', 'transit'];
+                                            
+                                            // Make mapping lenient for different inputs
+                                            let currentMappedStatus = 'pending';
+                                            const s = selectedOrder.status.toLowerCase();
+                                            if (s === 'preparing') currentMappedStatus = 'preparing';
+                                            if (s === 'assigned') currentMappedStatus = 'assigned';
+                                            if (s.includes('transit') || s.includes('pick') || s.includes('deliver') || s.includes('out for')) currentMappedStatus = 'transit';
+                                            
+                                            const currentIdx = statuses.indexOf(currentMappedStatus);
+                                            const stepIdx = i;
+                                            const isCurrent = stepIdx === currentIdx;
+                                            const isDone = stepIdx <= currentIdx;
+                                            
+                                            const displayNames: Record<string, string> = {
+                                                pending: 'Order Placed',
+                                                preparing: 'Preparing',
+                                                assigned: 'Rider Assigned',
+                                                transit: 'Out for Delivery'
+                                            };
+
                                             return (
-                                                <div key={step} className="relative">
+                                                <div key={step} className="relative flex items-center">
                                                     {/* Vertical Line */}
-                                                    {i !== 3 && (
-                                                        <div className={`absolute left-[-21px] top-6 w-[2px] h-8 ${isDone ? 'bg-[#ff0844]' : 'bg-white/10'}`}></div>
+                                                    {i !== statuses.length - 1 && (
+                                                        <div className={`absolute left-[-17px] top-4 w-[1px] h-8 ${isDone && stepIdx < currentIdx ? 'bg-white/20' : 'bg-white/5'}`}></div>
                                                     )}
                                                     {/* Dot */}
-                                                    <div className={`absolute left-[-25px] top-1.5 w-3 h-3 rounded-full border-2 
-                                                        ${isDone ? 'bg-[#ff0844] border-[#ff0844] shadow-[0_0_10px_#ff0844]' : 'bg-transparent border-white/20'}`}></div>
-                                                    <p className={`text-sm font-bold transition-colors ${isDone ? 'text-white' : 'text-white/20'}`}>{step}</p>
+                                                    <div className={`absolute left-[-21px] top-1.5 w-2.5 h-2.5 rounded-full border 
+                                                        ${isCurrent ? 'bg-[#ff0844] border-[#ff0844] shadow-[0_0_10px_#ff0844]' : isDone ? 'bg-white/50 border-white/50' : 'bg-transparent border-white/20'}`}></div>
+                                                    <p className={`text-sm font-bold transition-colors ${isCurrent ? 'text-white' : isDone ? 'text-white/70' : 'text-white/30'}`}>{displayNames[step]}</p>
                                                 </div>
                                             );
                                         })}
                                     </div>
+
                                 </div>
                             </div>
 
                             {/* Itemized Breakdown */}
                             <div className="space-y-6">
-                                <h4 className="text-[#4facfe] text-xs font-black uppercase tracking-[0.2em] border-b border-white/5 pb-2">Manifest Breakdown</h4>
-                                <div className="bg-white/[0.02] border border-white/5 rounded-3xl overflow-hidden">
+                                <h4 className="text-[#4facfe] text-[10px] font-black uppercase tracking-[0.2em] mb-4">Manifest Breakdown</h4>
+                                <div className="bg-white/[0.02] rounded-3xl overflow-hidden py-2">
                                     <table className="w-full text-left">
-                                        <thead className="bg-white/5">
+                                        <thead>
                                             <tr>
-                                                <th className="px-6 py-4 text-[10px] font-mono uppercase text-white/40">Product</th>
-                                                <th className="px-6 py-4 text-[10px] font-mono uppercase text-white/40 text-center">Qty</th>
-                                                <th className="px-6 py-4 text-[10px] font-mono uppercase text-white/40 text-right">Subtotal</th>
+                                                <th className="px-6 py-4 text-[9px] font-bold uppercase tracking-widest text-white/40">Product</th>
+                                                <th className="px-6 py-4 text-[9px] font-bold uppercase tracking-widest text-white/40 text-center">Qty</th>
+                                                <th className="px-6 py-4 text-[9px] font-bold uppercase tracking-widest text-white/40 text-right">Subtotal</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-white/5">
-                                            {selectedOrder.items.map((item: any, i: number) => (
+                                            {selectedOrder.order_items?.map((item: any, i: number) => (
                                                 <tr key={i} className="group hover:bg-white/[0.02] transition-colors">
-                                                    <td className="px-6 py-4 font-bold">{item.name}</td>
-                                                    <td className="px-6 py-4 text-center font-mono">x{item.qty}</td>
-                                                    <td className="px-6 py-4 text-right font-mono font-bold text-[#4facfe]">₹{(item.qty * (item.price / item.qty)).toFixed(2)}</td>
+                                                    <td className="px-6 py-4 font-bold">{item.item_name}</td>
+                                                    <td className="px-6 py-4 text-center font-mono">x{item.quantity}</td>
+                                                    <td className="px-6 py-4 text-right font-mono font-bold text-[#4facfe]">₹{(item.quantity * item.price_at_time).toFixed(2)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -482,30 +555,52 @@ function OrdersView({ orders, onUpdateStatus }: { orders: any[], onUpdateStatus:
                         </div>
 
                         {/* Footer Action Hub */}
-                        <div className="p-8 border-t border-white/5 bg-[#0a0a0a] flex items-center justify-between">
-                            <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-2xl">📦</div>
-                                <div>
-                                    <p className="text-[10px] text-white/40 font-mono tracking-widest uppercase">Current Phase</p>
-                                    <p className="font-bold">{selectedOrder.status}</p>
+                        <div className="p-8 border-t border-white/5 bg-[#0a0a0a] flex flex-col gap-4 w-full">
+                            <div className="flex items-center justify-between w-full">
+                                <div className="flex items-center gap-4">
+                                    <div className="w-10 h-10 rounded-xl bg-[#161616] flex items-center justify-center text-lg">📦</div>
+                                    <div>
+                                        <p className="text-[9px] text-white/40 font-bold tracking-widest uppercase mb-1">Current Phase</p>
+                                        <p className="font-bold text-sm tracking-wide">{formatDisplayStatus(selectedOrder.status)}</p>
+                                    </div>
+                                </div>
+
+                                <div className="flex gap-4">
+                                    {selectedOrder.status.toLowerCase() === 'preparing' && (
+                                        <button
+                                            onClick={() => onUpdateStatus(selectedOrder.id, 'assigned')}
+                                            className="px-8 py-3.5 rounded-xl bg-[#8B5CF6] hover:bg-[#7c4dff] text-white font-black uppercase text-[10px] tracking-[0.2em] transition-all shadow-[0_0_20px_rgba(139,92,246,0.5)]"
+                                        >
+                                            Ready for Pickup
+                                        </button>
+                                    )}
+                                    <button
+                                        onClick={() => setShowRiderInfo(!showRiderInfo)}
+                                        className="px-8 py-3.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-white font-bold uppercase text-[10px] tracking-[0.2em] transition-all"
+                                    >
+                                        Contact Rider
+                                    </button>
                                 </div>
                             </div>
-
-                            <div className="flex gap-4">
-                                {selectedOrder.status === 'Order Placed' && (
-                                    <button
-                                        onClick={() => onUpdateStatus(selectedOrder.id, 'Preparing')}
-                                        className="px-8 py-4 rounded-xl bg-[#8B5CF6] hover:bg-[#7c4dff] text-white font-black uppercase text-xs tracking-[0.2em] transition-all shadow-[0_0_20px_rgba(139,92,246,0.4)]"
-                                    >
-                                        Ready for Pickup
+                            
+                            {/* Rider Info Block */}
+                            {showRiderInfo && (
+                                <div className="mt-2 p-4 bg-white/[0.02] border border-white/10 rounded-2xl flex items-center justify-between animate-in fade-in duration-300">
+                                    <div className="flex items-center gap-4">
+                                        <div className="w-12 h-12 rounded-full bg-[#161616] flex items-center justify-center text-xl border border-white/10">
+                                            🛵
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] text-[#4facfe] uppercase tracking-widest font-bold mb-1">Assigned Rider</p>
+                                            <p className="font-bold text-base">Rahul Sharma</p>
+                                            <p className="text-sm text-white/60 font-mono mt-0.5">+91 98765 43210</p>
+                                        </div>
+                                    </div>
+                                    <button className="px-6 py-2.5 bg-gradient-to-r from-[#ff0844]/20 to-[#8B5CF6]/20 border border-white/10 hover:border-white/30 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2">
+                                        <span>📞</span> Call
                                     </button>
-                                )}
-                                <button
-                                    className="px-8 py-4 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-white font-black uppercase text-xs tracking-[0.2em] transition-all"
-                                >
-                                    Contact Rider
-                                </button>
-                            </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -548,39 +643,48 @@ function InventoryView({ focusState }: { focusState?: string }) {
         e.preventDefault();
         setManualStatus('submitting');
 
-        // Mock Merchant ID for Demo
-        const demoMerchantId = 'd3b07384-ad4b-47e3-bf77-0a371c6d37dc';
+        // Use the store name (display name) as a text identifier — NOT as a UUID
+        const storeName = localStorage.getItem('hl_display_name') || 'Demo Store';
 
         try {
             const finalCategory = manualItem.category === 'Other' ? manualItem.customCategory : manualItem.category;
             const finalType = manualItem.type === 'Other' ? manualItem.customType : manualItem.type;
 
-            const { error } = await supabase.from('inventory').insert([{
-                merchant_id: demoMerchantId,
+            const payload = {
                 category: finalCategory,
                 type: finalType,
                 name: manualItem.name,
                 quantity: parseInt(manualItem.quantity.toString()),
-                price: parseFloat(manualItem.price.toString())
-            }]);
+                price: parseFloat(manualItem.price.toString()),
+                store_name: storeName
+            };
 
-            if (!error) {
+            try {
+                const { error } = await supabase
+                    .from('inventory')
+                    .insert([payload]);
+                
+                if (error) throw error;
+
                 setManualStatus('success');
                 setErrorDetail('');
-                setRefreshKey(k => k + 1); // trigger table refresh
+                setRefreshKey(k => k + 1);
                 setManualItem({ category: '', customCategory: '', type: '', customType: '', name: '', quantity: 1, price: 0 });
                 setTimeout(() => setManualStatus('idle'), 3000);
-            } else {
-                console.error('Supabase error:', error);
-                setErrorDetail(error.message || JSON.stringify(error));
+            } catch (err: any) {
+                console.error('Database error:', err);
+                setErrorDetail(err.message || 'Unknown error');
                 setManualStatus('error');
             }
+
         } catch (error: any) {
             console.error('Error adding inventory:', error);
             setErrorDetail(error?.message || 'Unknown error');
             setManualStatus('error');
         }
     };
+
+
 
     const onDrop = useCallback(async (acceptedFiles: File[]) => {
         const file = acceptedFiles[0];
@@ -611,7 +715,7 @@ function InventoryView({ focusState }: { focusState?: string }) {
 
             // Parse headers (handle BOM and whitespace)
             const headers = lines[0].replace(/^\uFEFF/, '').split(',').map(h => h.trim().toLowerCase());
-            const required = ['merchant_id', 'name', 'category', 'price', 'quantity'];
+            const required = ['name', 'category', 'price', 'quantity'];
             const missing = required.filter(r => !headers.includes(r));
             if (missing.length > 0) {
                 setUploadStatus('error');
@@ -621,6 +725,8 @@ function InventoryView({ focusState }: { focusState?: string }) {
 
             setUploadProgress(60);
 
+            const storeName = localStorage.getItem('hl_display_name') || 'Demo Store';
+
             // Build records from CSV rows
             const records = lines.slice(1).map(line => {
                 const values = line.split(',').map(v => v.trim());
@@ -628,14 +734,14 @@ function InventoryView({ focusState }: { focusState?: string }) {
                 headers.forEach((h, i) => row[h] = values[i] || '');
 
                 return {
-                    merchant_id: row['merchant_id'],
+                    store_name: row['store_name'] || storeName, // use CSV value or logged-in store
                     name: row['name'],
                     category: row['category'],
                     type: row['type'] || null,
                     quantity: parseInt(row['quantity']) || 0,
                     price: parseFloat(row['price']) || 0.0,
                 };
-            }).filter(r => r.name && r.category && r.merchant_id); // skip blank rows
+            }).filter(r => r.name && r.category); // skip blank rows
 
             if (records.length === 0) {
                 setUploadStatus('error');
@@ -724,13 +830,12 @@ function InventoryView({ focusState }: { focusState?: string }) {
                                 <label className="block text-sm mb-2 text-slate-silver/70">Type</label>
                                 <select
                                     required
-                                    disabled={!manualItem.category && manualItem.category !== 'Other'}
                                     value={manualItem.type}
                                     onChange={(e) => setManualItem({ ...manualItem, type: e.target.value })}
-                                    className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#4facfe] focus:outline-none focus:ring-1 focus:ring-[#4facfe] transition-all appearance-none cursor-pointer disabled:opacity-50"
+                                    className="w-full bg-[#161616] border border-white/20 rounded-xl p-3 focus:border-[#4facfe] focus:outline-none focus:ring-1 focus:ring-[#4facfe] transition-all appearance-none cursor-pointer"
                                 >
                                     <option value="" disabled>Select Type</option>
-                                    {manualItem.category !== 'Other' && CATEGORY_MAP[manualItem.category]?.map(type => (
+                                    {manualItem.category && manualItem.category !== 'Other' && CATEGORY_MAP[manualItem.category]?.map(type => (
                                         <option key={type} value={type}>{type}</option>
                                     ))}
                                     <option value="Other">Other (Specify)</option>
@@ -869,11 +974,13 @@ function LiveStockTable({ refreshKey }: { refreshKey?: number }) {
 
     // Initial Fetch & Realtime Subscription
     useEffect(() => {
+        const storeName = localStorage.getItem('hl_display_name') || 'Demo Store';
+
         const fetchInventory = async () => {
             setLoading(true);
             try {
                 // Fetch directly from Supabase instead of python backend
-                const { data, error } = await supabase.from('inventory').select('*');
+                const { data, error } = await supabase.from('inventory').select('*').eq('store_name', storeName);
                 if (!error && data) {
                     setInventory(data);
                 } else if (error) {
@@ -889,12 +996,16 @@ function LiveStockTable({ refreshKey }: { refreshKey?: number }) {
         fetchInventory();
 
         // Setup Supabase Realtime Channel
-        const channel = supabase.channel('schema-db-changes')
+        const channel = supabase.channel(`schema-db-changes-${storeName}`)
             .on(
                 'postgres_changes',
-                { event: '*', schema: 'public', table: 'inventory' },
+                { event: '*', schema: 'public', table: 'inventory', filter: `store_name=eq.${storeName}` },
                 (payload) => {
                     console.log('Realtime Update Received:', payload);
+
+                    // Strict frontend filter: Supabase realtime filters sometimes fail with spaces/special characters
+                    const matchesStore = payload.new ? (payload.new as any).store_name === storeName : true;
+                    if (!matchesStore && payload.eventType !== 'DELETE') return;
 
                     if (payload.eventType === 'INSERT') {
                         setInventory(prev => [...prev, payload.new]);
@@ -1174,6 +1285,6 @@ function AnalyticsView() {
 
             {/* Performance Chart Background Ref (Keeping the chart but making it a secondary view or removing for now as per specific request) */}
             {/* Keeping it simple for the task layout requested */}
-        </div >
-    )
+        </div>
+    );
 }

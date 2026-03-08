@@ -56,10 +56,26 @@ export default function ProfileDropdown({ role }: ProfileDropdownProps) {
         }, 1000);
     };
 
-    // Extract email from localstorage for demo purposes, or fallback
-    const demoEmail = localStorage.getItem('supabase.auth.token')
-        ? 'user@hyperlocal.net' // In a real app, parse the JWT or use Supabase session
-        : 'demo_user@hyperlocal.net';
+    // Read user identity from localStorage (set at login/signup)
+    let displayName = localStorage.getItem('hl_display_name') || 'Guest User';
+    let storedRole = localStorage.getItem('hl_role') || role.toLowerCase();
+    let username = localStorage.getItem('hl_username') || '';
+
+    // Handle cross-portal navigation mismatches gracefully (Visually force correct demo mapping if users swap URLs manually)
+    // We do NOT save this to localStorage, to avoid permanently overwriting custom merchant names like 'xaxa'.
+    if (role === 'CUSTOMER' && storedRole !== 'customer') {
+        storedRole = 'customer';
+        displayName = 'Demo Customer';
+        username = 'customer_demo';
+    } else if (role === 'MERCHANT_PRO' && storedRole !== 'merchant') {
+        storedRole = 'merchant';
+        displayName = 'Demo Store';
+        username = 'merchant_demo';
+    } else if (role === 'ELITE PARTNER' && storedRole !== 'rider') {
+        storedRole = 'rider';
+        displayName = 'Demo Rider';
+        username = 'rider_demo';
+    }
 
     return (
         <div className="relative z-50" ref={dropdownRef}>
@@ -70,8 +86,6 @@ export default function ProfileDropdown({ role }: ProfileDropdownProps) {
             >
                 <div className="absolute inset-0 bg-[#8B5CF6]/10 opacity-0 group-hover:opacity-100 transition-opacity" />
                 <User size={18} className="text-[#E2E8F0] group-hover:text-white transition-colors relative z-10" />
-
-                {/* Glow behind avatar */}
                 <div className="absolute inset-0 shadow-[0_0_15px_rgba(139,92,246,0.3)] group-hover:shadow-[0_0_20px_rgba(255,0,122,0.5)] transition-shadow rounded-full z-0" />
             </button>
 
@@ -88,11 +102,14 @@ export default function ProfileDropdown({ role }: ProfileDropdownProps) {
                         {/* Header / User Info */}
                         <div className="p-4 border-b border-white/5 bg-white/[0.02]">
                             <div className="flex flex-col gap-1">
-                                <span className="text-white font-semibold flex items-center gap-2">
-                                    {demoEmail}
+                                <span className="text-white font-bold text-base flex items-center gap-2">
+                                    {storedRole === 'merchant' ? '🏪' : storedRole === 'rider' ? '🛵' : '🧑'} {displayName}
                                 </span>
+                                {username && (
+                                    <span className="text-xs text-slate-silver/50">@{username}</span>
+                                )}
                                 <span className="text-[10px] font-mono tracking-wider text-[#FF007A] font-bold px-2 py-0.5 bg-[#FF007A]/10 rounded border border-[#FF007A]/30 self-start mt-1">
-                                    [{role}]
+                                    [{storedRole}]
                                 </span>
                             </div>
                         </div>

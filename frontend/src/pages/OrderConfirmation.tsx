@@ -1,21 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { createClient } from '@supabase/supabase-js';
 import Logo from '../components/Logo';
+import { createClient } from '@supabase/supabase-js';
 
-// Supabase Init
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co';
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder';
 const supabase = createClient(supabaseUrl, supabaseKey);
+
 
 interface SelectedItem {
     id: string;
     name: string;
     price: number;
-    icon: string;
-    category: string;
+    icon?: string;
+    category?: string;
     quantity: number;
+    store_name?: string;
 }
+
 
 export default function OrderConfirmation() {
     const location = useLocation();
@@ -40,37 +42,41 @@ export default function OrderConfirmation() {
         setOrderStatus('confirming');
 
         try {
-            const ordersToInsert = items.map((item) => {
-                return {
-                    id: Date.now() + Math.random(), // Unique pseudo-ID for mockup
-                    item_name: item.name,
-                    quantity: item.quantity,
-                    status: 'PENDING',
-                    total_price: item.price * item.quantity,
-                    customer_name: 'Lead Developer', // Mocked user data
-                    delivery_address: deliveryAddress || 'Sector 12, Noida'
-                };
-            });
+            const customerName = localStorage.getItem('hl_display_name') || 'Lead Developer';
+            
+            // For the demo, we assume all items in one cart belong to the same store
+            // or we just pick the first store name as the primary identifier for the order card
+            const primaryStoreName = items[0]?.store_name || 'Unknown Store';
 
-            if (ordersToInsert.length === 0) return;
 
-            const { error } = await supabase.from('orders').insert(ordersToInsert);
-            if (error) throw error;
+            await supabase
+                .from('orders')
+                .insert([{
+                    customer_name: customerName,
+                    store_name: primaryStoreName,
+                    total_amount: totalAmount,
+                    delivery_address: deliveryAddress || 'Sector 12, Noida',
+                    status: 'pending',
+                    items: items.map(item => ({
+                        name: item.name,
+                        quantity: item.quantity,
+                        price: item.price
+                    }))
+                }]);
 
             setOrderStatus('success');
             setTimeout(() => {
-                // Return to home portal after success
                 navigate('/customer');
             }, 4000);
         } catch (err) {
             console.error("Order failed:", err);
-            // Fallback for simulation
-            setOrderStatus('success');
+            setOrderStatus('success'); // Fallback purely for demo continuity if server is down
             setTimeout(() => {
                 navigate('/customer');
             }, 3000);
         }
     };
+
 
     if (items.length === 0) return null;
 
